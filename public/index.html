@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>아르덴 온라인</title>
+<meta name="description" content="아르덴 온라인: 3D 지구본 위의 가상 대륙에서 나라를 세우고, 주민을 초대하고, 건물·연구·무역으로 나라를 키워 국가 랭킹을 다투는 멀티플레이 웹 게임">
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{ "imports": { "three": "/vendor/three/build/three.module.js", "three/addons/": "/vendor/three/addons/" } }
+</script>
+</head>
+<body>
+  <div id="stage">
+    <canvas id="globe"></canvas>
+    <div id="labels" aria-hidden="true"></div>
+    <div id="loading">지구본을 그리는 중…</div>
+  </div>
+
+  <header id="topbar">
+    <div class="brand">아르덴 온라인</div>
+    <div class="online"><span class="pulse"></span><span><b id="onlineCount">0</b>명 접속 중</span></div>
+    <div class="top-actions">
+      <button id="openNation" class="top-btn gold" type="button" data-sound="open" hidden>나라 관리</button>
+      <button id="openRank" class="top-btn" type="button" data-sound="open">국가 랭킹</button>
+      <button id="chatTop" class="top-btn chat-top" type="button" data-sound="open">채팅<span id="chatTopBadge" class="chat-badge" hidden></span></button>
+      <button id="soundBtn" class="top-btn icon-only" type="button" aria-label="효과음 끄기" aria-pressed="true"><span class="ic ic-sound" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></svg></span><span class="ic ic-mute" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/></svg></span></button>
+    </div>
+    <button id="worldFeed" class="world-feed" type="button" data-sound="open" aria-label="세계 소식 - 누르면 세계 연대기를 열어요">
+      <span class="wf-label">세계 소식</span>
+      <span id="worldFeedText" class="wf-text">소식을 불러오는 중…</span>
+    </button>
+  </header>
+
+  <aside id="panel">
+    <button id="sheetHandle" class="handle" type="button" aria-label="패널 접기 또는 펼치기"><span></span></button>
+
+    <section id="meCard" class="me" hidden>
+      <span class="swatch" id="meColor"></span>
+      <div class="me-text">
+        <div class="me-name" id="meName"></div>
+        <div class="me-role" id="meRole"></div>
+      </div>
+      <div class="me-actions">
+        <button id="meNation" class="primary small" type="button" data-sound="open" hidden>나라 관리</button>
+        <button id="renameBtn" class="ghost small" type="button">닉네임</button>
+      </div>
+    </section>
+    <section id="resBar" class="res-bar" hidden>
+      <div id="resList" class="res-list"></div>
+      <div id="resNext" class="res-next"></div>
+    </section>
+
+    <div class="scroll-area" id="scrollArea">
+      <section id="viewOverview">
+        <h2>어느 대륙으로 갈까요?</h2>
+        <p class="hint">지구본을 돌려 보고, 마음에 드는 대륙을 눌러 보세요.</p>
+        <div id="contList" class="cont-list"></div>
+        <div id="rankTop" class="rank-top"></div>
+      </section>
+
+      <section id="viewFocus" hidden>
+        <button id="backBtn" class="ghost back" type="button">← 전체 지도</button>
+        <h2 id="focusName"></h2>
+        <p id="focusDesc" class="hint"></p>
+        <div id="detail" class="detail" hidden></div>
+        <p id="pickHint" class="pick-hint">지구본에서 나라를 눌러 고르거나, 아래 목록에서 골라 보세요.</p>
+        <h3>나라 목록</h3>
+        <ul id="countryList" class="country-list"></ul>
+      </section>
+
+      <section class="players">
+        <h3>플레이어 <span id="playerCount" class="count"></span></h3>
+        <ul id="playerList" class="player-list"></ul>
+      </section>
+    </div>
+  </aside>
+
+  <div id="notices">
+    <div id="requests" aria-live="polite"></div>
+    <div id="toasts" aria-live="polite"></div>
+  </div>
+  <!-- 채팅: 전체 채팅 / 우리 나라 채팅 -->
+  <section id="chatDock" class="chat-dock" aria-label="채팅">
+    <button id="chatToggle" class="chat-toggle" type="button" data-sound="open" aria-expanded="false" aria-controls="chatPanel">
+      <span class="ct-ic"></span><span>채팅</span><span id="chatBadge" class="chat-badge" hidden></span>
+    </button>
+    <div id="chatPanel" class="chat-panel" hidden>
+      <div class="chat-head">
+        <div id="chatTabs" class="chat-tabs" role="tablist" aria-label="채팅방">
+          <button type="button" role="tab" data-ch="world" aria-selected="true">전체 채팅<span class="cb" hidden></span></button>
+          <button type="button" role="tab" data-ch="nation" aria-selected="false">우리 나라<span class="cb" hidden></span></button>
+        </div>
+        <button id="chatClose" class="icon-btn small" type="button" aria-label="채팅 닫기">✕</button>
+      </div>
+      <div id="chatList" class="chat-list" role="log" aria-live="polite"></div>
+      <form id="chatForm" class="chat-form" autocomplete="off">
+        <input id="chatInput" class="text-input" maxlength="200" placeholder="모두에게 말하기…" aria-label="채팅 입력" enterkeyhint="send">
+        <button id="chatSend" class="primary small" type="submit" aria-label="보내기" data-sound="tab"></button>
+      </form>
+    </div>
+  </section>
+  <div id="conn" hidden>서버와 연결이 끊어졌어요. 다시 연결하는 중…</div>
+
+  <!-- 나라 관리 창 -->
+  <div id="nationModal" class="modal wide" hidden>
+    <div class="nation-box" role="dialog" aria-modal="true" aria-labelledby="nationHead">
+      <div class="nation-top">
+        <div id="nationHead" class="nation-head"></div>
+        <button id="nationClose" class="icon-btn" type="button" aria-label="닫기">✕</button>
+      </div>
+      <div id="nationRes" class="nation-res"></div>
+      <div id="nationTabs" class="ntabs" role="tablist"></div>
+      <div id="nationBody" class="nation-body"></div>
+    </div>
+  </div>
+
+  <!-- 랭킹 창 -->
+  <div id="rankModal" class="modal wide" hidden>
+    <div class="nation-box rank-box" role="dialog" aria-modal="true" aria-labelledby="rankTitle">
+      <div class="nation-top">
+        <div class="nation-head"><div class="nh-name" id="rankTitle">국가 랭킹</div></div>
+        <button id="rankClose" class="icon-btn" type="button" aria-label="닫기">✕</button>
+      </div>
+      <div id="rankTabs" class="ntabs" role="tablist"></div>
+      <div id="rankBody" class="nation-body"></div>
+    </div>
+  </div>
+
+  <!-- 전쟁 선포 · 평화 협정 창 -->
+  <div id="warModal" class="modal top" hidden>
+    <div class="modal-box war-box" role="dialog" aria-modal="true" aria-labelledby="warTitle">
+      <h1 class="small-title" id="warTitle">전쟁 선포</h1>
+      <div id="warBody" class="war-body"></div>
+      <div class="modal-actions">
+        <button id="warCancel" class="ghost" type="button">취소</button>
+        <button id="warOk" class="primary" type="button">확인</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 확인 창 -->
+  <div id="confirmModal" class="modal top" hidden>
+    <div class="modal-box confirm-box" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle">
+      <h1 class="small-title" id="confirmTitle"></h1>
+      <p class="lead" id="confirmText"></p>
+      <div class="modal-actions">
+        <button id="confirmCancel" class="ghost" type="button">취소</button>
+        <button id="confirmOk" class="primary" type="button">확인</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 로그인 · 회원가입 (로그인해야 닉네임을 정하고 플레이할 수 있어요) -->
+  <div id="authModal" class="modal" hidden>
+    <form id="authForm" class="modal-box auth-box">
+      <h1>아르덴 온라인</h1>
+      <p class="lead" id="authLead">로그인하면 닉네임을 정하고 나만의 나라를 세울 수 있어요.</p>
+      <div id="authTabs" class="seg auth-tabs" role="tablist" aria-label="로그인 또는 회원가입">
+        <button type="button" role="tab" data-mode="login" aria-selected="true">로그인</button>
+        <button type="button" role="tab" data-mode="signup" aria-selected="false">회원가입</button>
+      </div>
+      <label for="authId">아이디</label>
+      <input id="authId" class="text-input" name="username" autocomplete="username" maxlength="16" placeholder="영문 소문자·숫자·_ 4~16글자" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+      <label for="authPw">비밀번호</label>
+      <input id="authPw" class="text-input" type="password" name="password" autocomplete="current-password" maxlength="64" placeholder="8글자 이상" required>
+      <div id="authPw2Row" hidden>
+        <label for="authPw2">비밀번호 확인</label>
+        <input id="authPw2" class="text-input" type="password" name="password2" autocomplete="new-password" maxlength="64" placeholder="한 번 더 입력">
+      </div>
+      <p id="authLegacy" class="auth-legacy" hidden></p>
+      <p id="authError" class="error" role="alert"></p>
+      <div class="modal-actions">
+        <button id="authSubmit" class="primary" type="submit">로그인</button>
+      </div>
+      <p class="auth-foot">비밀번호는 서버에 암호화(해시)해서 저장해요. 다른 사이트와 같은 비밀번호는 쓰지 마세요.</p>
+    </form>
+  </div>
+
+  <div id="nickModal" class="modal" hidden>
+    <form id="nickForm" class="modal-box" autocomplete="off">
+      <h1>아르덴 온라인</h1>
+      <p class="lead" id="nickLead">닉네임을 정하고, 지구 어딘가에 나만의 나라를 세워 보세요.</p>
+      <label for="nickInput">닉네임</label>
+      <input id="nickInput" class="text-input" name="nickname" maxlength="12" placeholder="2~12글자" required>
+      <div class="label">내 나라 색</div>
+      <div id="colorPick" class="color-pick" role="radiogroup" aria-label="내 나라 색"></div>
+      <p id="nickError" class="error" role="alert"></p>
+      <div class="modal-actions">
+        <button id="nickLogout" class="ghost logout" type="button">로그아웃</button>
+        <button id="nickCancel" class="ghost" type="button" hidden>취소</button>
+        <button id="nickSubmit" class="primary" type="submit">시작하기</button>
+      </div>
+    </form>
+  </div>
+
+  <div id="nameModal" class="modal top" hidden>
+    <form id="nameForm" class="modal-box" autocomplete="off">
+      <h1 class="small-title">나라 이름 짓기</h1>
+      <p class="lead" id="nameLead"></p>
+      <label for="nameInput">새 나라 이름</label>
+      <input id="nameInput" class="text-input" maxlength="12" placeholder="예: 민수 제국">
+      <p id="nameError" class="error" role="alert"></p>
+      <div class="modal-actions">
+        <button id="nameCancel" class="ghost" type="button">취소</button>
+        <button id="nameSubmit" class="primary" type="submit">이름 정하기</button>
+      </div>
+    </form>
+  </div>
+
+  <div id="flagModal" class="modal top" hidden>
+    <div class="modal-box flag-box">
+      <h1 class="small-title">국기 그리기</h1>
+      <p class="lead">칸을 눌러 색을 칠해 보세요. 다 그리면 깃발을 꽂아요!</p>
+      <div class="flag-stage"><canvas id="flagCanvas" width="320" height="200"></canvas></div>
+      <div id="flagPalette" class="flag-palette" role="radiogroup" aria-label="물감 색"></div>
+      <div class="flag-tools">
+        <button type="button" class="tool" data-tool="brush" aria-pressed="true">붓</button>
+        <button type="button" class="tool" data-tool="big" aria-pressed="false">굵은 붓</button>
+        <button type="button" class="tool" data-tool="fill" aria-pressed="false">채우기</button>
+        <button type="button" id="flagUndo" class="tool">되돌리기</button>
+        <button type="button" id="flagClear" class="tool">전체 칠하기</button>
+      </div>
+      <p id="flagError" class="error" role="alert"></p>
+      <div class="modal-actions">
+        <button id="flagCancel" class="ghost" type="button">취소</button>
+        <button id="flagSubmit" class="primary" type="button">깃발 꽂기</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.min.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

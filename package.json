@@ -1,0 +1,24 @@
+{
+  "name": "arden-online",
+  "version": "1.0.0",
+  "description": "아르덴 온라인 - 3D 지구본 위의 가상 대륙에서 나라를 차지하는 멀티플레이 웹 게임",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "new-world": "node tools/generate-world.js",
+    "reset": "node tools/reset.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "socket.io": "^4.8.1",
+    "three": "0.170.0"
+  },
+  "devDependencies": {
+    "socket.io-client": "^4.8.1"
+  }
+}

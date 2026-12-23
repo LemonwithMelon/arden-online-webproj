@@ -15,6 +15,7 @@ import { createChronicle } from './chronicle.js';
 import { initSound, play } from './sound.js';
 import { createChatView } from './chat.js';
 import { createWarView, leftText } from './war.js';
+import { createNoticeView } from './notices.js';
 
 // 서버(server.js)의 COLORS 와 같은 목록
 const COLORS = ['#ef4444', '#f97316', '#facc15', '#84cc16', '#14b8a6', '#38bdf8', '#6366f1', '#a855f7', '#ec4899', '#f5f5f4'];
@@ -140,6 +141,9 @@ function statusOf(cid) {
 }
 const freeCount = (ci) => C.filter((c) => c.c === ci && !ownerOf(c.id)).length;
 const totalCount = (ci) => C.filter((c) => c.c === ci).length;
+// 지역이 잘게 나뉜 대륙(지방이 있는 대륙)은 땅을 '지역'이라고 불러요
+const unitOf = (ci) => (K[ci] && K[ci].provinces ? '지역' : '나라');
+const provName = (cid) => { const pv = LD.provinceOf(world, cid); return pv ? pv.name : null; };
 
 // 서버에 요청 보내기: 성공하면 답을, 실패하면 알림을 띄우고 null
 // 큰 일이 잘 되면 '띠로링', 안 되면 '뽀옹~' 소리가 나요
@@ -164,6 +168,7 @@ const G = {
   focusCountry: (cid) => focusCountry(cid),
   flagEl: (pid, cls) => flagEl(pid, cls),
   openName: () => openNameModal(),
+  openDesc: () => openDescModal(),
   openFlag: () => openFlagModal(),
   openRanking: () => ranking.open(),
   openTab: (t) => nationWin.open(t),
@@ -182,7 +187,7 @@ const G = {
   // 업적 조건 계산에 쓰는 값 (서버의 achievements.nations() 와 같은 모양)
   achInput: (pid) => {
     const owned = W.ownedBy(pid, S.wonders);
-    return { pid, n: { ...S.nations[pid], lands: landsOf(pid).length, area: LD.totalArea(world, landsOf(pid)) }, s: stats(pid), wonders: owned.length, joint: owned.filter((w) => w.kind === 'joint').length, war: G.warStats(pid) };
+    return { pid, n: { ...S.nations[pid], lands: landsOf(pid).length, area: LD.totalArea(world, landsOf(pid)) }, s: stats(pid), wonders: owned.length, joint: owned.filter((w) => w.kind === 'joint').length, war: G.warStats(pid), geo: LD.geoOf(world, landsOf(pid)), now: G.serverNow() };
   },
   // 랭킹에 쓰는 영토 넓이와 외교력
   rankX: (pid) => {
@@ -289,8 +294,9 @@ function renderOverview() {
       h('div', { class: 'cont-head' },
         h('span', { class: 'biome', style: `background:rgb(${k.biome.map((v) => Math.round(v * 255)).join(',')})` }),
         h('span', { class: 'cont-name' }, k.name),
-        h('span', { class: 'cont-free' }, '빈 나라 ', h('b', null, String(freeCount(ci))), ` / ${totalCount(ci)}`)),
-      h('div', { class: 'cont-desc' }, k.desc, h('span', { class: 'bonus' }, k.bonusText)),
+        h('span', { class: 'cont-free' }, `빈 ${unitOf(ci)} `, h('b', null, String(freeCount(ci))), ` / ${totalCount(ci)}`)),
+      h('div', { class: 'cont-desc' }, k.desc, h('span', { class: 'bonus' }, k.bonusText),
+        k.provinces ? h('span', { class: 'bonus prov' }, `지방 ${k.provinces.length}곳 · 지역 ${totalCount(ci)}곳`) : null),
       strip);
     card.addEventListener('click', () => focusContinent(ci));
     card.addEventListener('mouseenter', () => globe.setHoverCont(ci));
@@ -305,7 +311,8 @@ function renderFocus() {
   if (S.focus < 0) return;
   const k = K[S.focus];
   $('focusName').textContent = k.name;
-  $('focusDesc').textContent = `${k.desc} · ${k.bonusText} · 빈 나라 ${freeCount(S.focus)} / ${totalCount(S.focus)}`;
+  $('focusDesc').textContent = `${k.desc} · ${k.bonusText} · ${k.provinces ? `지방 ${k.provinces.length}곳 · ` : ''}빈 ${unitOf(S.focus)} ${freeCount(S.focus)} / ${totalCount(S.focus)}`;
+  $('countryListTitle').textContent = k.provinces ? '지방과 지역' : '나라 목록';
 
   const has = S.selected >= 0 && C[S.selected] && C[S.selected].c === S.focus;
   const box = $('detail');
@@ -316,14 +323,25 @@ function renderFocus() {
 
   const list = $('countryList');
   list.textContent = '';
-  C.filter((c) => c.c === S.focus).forEach((c) => {
+  const row = (c) => {
     const st = statusOf(c.id);
     const b = h('button', { type: 'button', class: c.id === S.selected ? 'active' : '' },
       h('span', { class: `dot${st.kind === 'free' ? ' empty' : ''}`, '--c': st.color || '#fff' }),
       h('span', { class: 'nm' }, nameOf(c.id), c.coastal ? null : h('small', null, ' 내륙')),
       h('span', { class: `st${st.kind === 'mine' || st.kind === 'ours' ? ' mine' : ''}` }, st.text));
     b.addEventListener('click', () => select(c.id, true));
-    list.append(h('li', null, b));
+    return h('li', null, b);
+  };
+  if (!k.provinces) { C.filter((c) => c.c === S.focus).forEach((c) => list.append(row(c))); return; }
+  // 지방마다 묶어서 보여 줘요. 한 나라가 지방을 모두 차지하면 '통일'이라고 알려 줘요
+  k.provinces.forEach((pv, pi) => {
+    const ids = LD.provinceLands(world, S.focus, pi);
+    const owners = new Set(ids.map((cid) => ownerOf(cid)));
+    const one = owners.size === 1 ? [...owners][0] : null;
+    const free = ids.filter((cid) => !ownerOf(cid)).length;
+    list.append(h('li', { class: 'prov-head' },
+      h('b', null, pv.name), h('small', null, one && nation(one) ? `${nation(one).name} 통일` : `빈 지역 ${free} / ${ids.length}`)));
+    ids.forEach((cid) => list.append(row(C[cid])));
   });
 }
 
@@ -337,7 +355,7 @@ function detailFor(cid) {
   out.push(h('div', { class: 'detail-head' },
     owner && owner.flag ? G.decorate(drawFlag(h('canvas', { class: 'flag-mini' }), owner.flag), st.pid) : null,
     h('div', null, h('div', { class: 'detail-name' }, nameOf(cid)),
-      h('div', { class: 'detail-orig' }, [nameOf(cid) !== c.name ? `원래 땅 이름: ${c.name}` : null, c.coastal ? '바닷가' : '내륙 (항구 불가)'].filter(Boolean).join(' · ')))));
+      h('div', { class: 'detail-orig' }, [nameOf(cid) !== c.name ? `원래 땅 이름: ${c.name}` : null, provName(cid) ? `${provName(cid)} 지방` : null, c.coastal ? '바닷가' : '내륙 (항구 불가)'].filter(Boolean).join(' · ')))));
 
   if (st.kind === 'free') {
     out.push(h('div', { class: 'detail-owner' }, '아직 주인이 없는 빈 땅이에요'));
@@ -366,6 +384,7 @@ function detailFor(cid) {
     h('span', null, icon('people'), `인구 ${fmt(s.pop)}만 · 주민 ${n.citizens.length}`),
     h('span', null, icon('trophy'), `국력 ${fmt(s.score)} (${ranking.rankOf(st.pid, 'score')}위)`)));
 
+  if (n.desc) out.push(h('div', { class: 'nation-desc' }, h('small', null, icon('scroll'), ` ${n.name}의 소개`), h('p', null, n.desc)));
   if (st.fief) out.push(fiefInfo(cid, st));
   const occ = WR.landInWar(S.war && S.war.wars, cid);
   if (occ) out.push(h('p', { class: 'note war-note' }, icon('target'), occ.held ? ` 전쟁에서 ${nation(occ.w[occ.by]) ? nation(occ.w[occ.by]).name : '?'}이(가) 임시 점령한 땅이에요 (${occ.w.name})` : ` 지금 전투가 벌어지는 땅 · 점령 진행도 ${occ.p}% (${occ.w.name})`));
@@ -383,6 +402,7 @@ function detailFor(cid) {
       out.push(h('div', { class: 'my-tools' },
         h('button', { class: 'ghost', type: 'button', onclick: openNameModal }, '나라 이름 짓기'),
         h('button', { class: 'ghost', type: 'button', onclick: openFlagModal }, S.me.flag ? '국기 다시 그리기' : '국기 그리기')));
+      out.push(h('button', { class: 'ghost', type: 'button', onclick: openDescModal }, icon('scroll'), n.desc ? '나라 소개 고치기' : '나라 소개 쓰기'));
       out.push(actButton('나라 포기하기', 'release', {}, { cls: 'ghost small danger', confirm: {
         title: '나라 포기하기', text: `${josa(n.name, '을', '를')} 포기하면 건물·연구·자원이 모두 사라지고, 주민은 무소속이 되고, 땅은 빈 땅이 돼요. 정말 포기할까요?`, ok: '포기하기', danger: true } }));
     }
@@ -579,7 +599,7 @@ function updateGlobe() {
     return st.kind === 'free' ? null : { color: st.color, mine: st.kind === 'mine' || st.kind === 'ours' };
   }));
   globe.setLabelInfo({
-    continents: K.map((k, ci) => ({ name: k.name, sub: `빈 나라 ${freeCount(ci)} / ${totalCount(ci)}` })),
+    continents: K.map((k, ci) => ({ name: k.name, sub: `빈 ${unitOf(ci)} ${freeCount(ci)} / ${totalCount(ci)}` })),
     countries: C.map((c) => {
       const st = statusOf(c.id);
       const n = st.pid && nation(st.pid);
@@ -686,11 +706,13 @@ $('openRank').addEventListener('click', () => ranking.open());
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (!$('flagModal').hidden) { $('flagModal').hidden = true; return; }
+  if (!$('descModal').hidden) { $('descModal').hidden = true; return; }
   if (G.warView.isModalOpen()) { G.warView.closeModal(); return; }
   if (!$('nameModal').hidden) { $('nameModal').hidden = true; return; }
   if (!$('authModal').hidden) return; // 로그인 창은 닫을 수 없어요
   if (!$('nickModal').hidden) { if (!$('nickCancel').hidden) closeModal(); return; }
   if (G.chat && G.chat.isOpen() && document.activeElement === $('chatInput')) return;
+  if (G.notices && G.notices.isOpen()) { G.notices.close(); return; }
   if (nationWin.isOpen()) { nationWin.close(); return; }
   if (ranking.isOpen()) { ranking.close(); return; }
   if (S.selected >= 0) select(-1);
@@ -762,6 +784,7 @@ $('nickForm').addEventListener('submit', (e) => {
     if (first) play('ok');
     closeModal();
     if (first) toast(`환영해요, ${S.me.nickname}님! 대륙을 눌러 나라를 골라 보세요.`, 'good');
+    if (first) noticeView.maybeShow();
   });
 });
 
@@ -850,6 +873,7 @@ function signedIn(res, how = 'auto') {
     G.chat && G.chat.load();
     if (how === 'linked') { play('gain'); toast(`예전 기록을 이어 받았어요. 다시 만나서 반가워요, ${res.me.nickname}님!`, 'good'); }
     else if (how === 'login') { play('ok'); toast(`다시 오셨네요, ${res.me.nickname}님!`, 'good'); }
+    noticeView.maybeShow(); // 아직 읽지 않은 공지가 있으면 보여 줘요
     return;
   }
   S.me = null;
@@ -874,10 +898,13 @@ const chronicle = createChronicle(G);
 G.chronicle = chronicle;
 const chatView = createChatView(G);
 G.chat = chatView;
+const noticeView = createNoticeView(G);
+G.notices = noticeView;
 socket.on('chronicle:new', (ev) => chronicle.onNew(ev));
 socket.on('connect', () => {
   $('conn').hidden = true;
   chronicle.init();
+  noticeView.load();
   socket.emit('hello', { session, legacy: legacyToken }, (res) => {
     applyState(res.state);
     chatView.load();
@@ -982,6 +1009,42 @@ $('nameForm').addEventListener('submit', (e) => {
     play('ok');
     S.me = { ...S.me, ...res.me };
     $('nameModal').hidden = true;
+    renderAll();
+  });
+});
+
+// ======================================================================
+// 나라 소개 쓰기 (군주): 줄바꿈 가능, 300글자까지 (서버가 다시 검사해요)
+// ======================================================================
+function openDescModal() {
+  const n = nation(myNationPid());
+  if (!n || !isRuler()) return;
+  $('descLead').textContent = `${josa(n.name, '을', '를')} 소개해 보세요. 다른 사람들이 지도에서 우리 나라를 누르면 이 글을 읽어요. ${R.DESC.lines}줄까지 쓸 수 있어요.`;
+  $('descInput').value = n.desc || '';
+  $('descError').textContent = '';
+  descCount();
+  $('descModal').hidden = false;
+  setTimeout(() => $('descInput').focus(), 50);
+}
+function descCount() {
+  const len = [...$('descInput').value.trim()].length;
+  $('descCount').textContent = `${len} / ${R.DESC.max}`;
+  $('descCount').classList.toggle('over', len > R.DESC.max);
+}
+$('descInput').addEventListener('input', descCount);
+$('descCancel').addEventListener('click', () => { $('descModal').hidden = true; });
+$('descForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const check = R.cleanDesc($('descInput').value);
+  if (check.error) { play('error'); $('descError').textContent = check.error; return; }
+  $('descSubmit').disabled = true;
+  socket.timeout(8000).emit('setDesc', { text: $('descInput').value }, (err, res) => {
+    $('descSubmit').disabled = false;
+    if (err) { play('error'); $('descError').textContent = '서버가 대답하지 않아요. 잠시 뒤 다시 해 주세요.'; return; }
+    if (res.error) { play('error'); $('descError').textContent = res.error; return; }
+    play('ok');
+    $('descModal').hidden = true;
+    toast(check.text ? '나라 소개를 저장했어요. 지도에서 우리 나라를 누르면 누구나 볼 수 있어요.' : '나라 소개를 지웠어요.', 'good');
     renderAll();
   });
 });

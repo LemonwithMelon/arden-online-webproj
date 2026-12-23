@@ -27,6 +27,7 @@
     <div class="top-actions">
       <button id="openNation" class="top-btn gold" type="button" data-sound="open" hidden>나라 관리</button>
       <button id="openRank" class="top-btn" type="button" data-sound="open">국가 랭킹</button>
+      <button id="noticeBtn" class="top-btn" type="button" data-sound="open" aria-label="공지사항">공지<span id="noticeDot" class="notice-dot" hidden></span></button>
       <button id="chatTop" class="top-btn chat-top" type="button" data-sound="open">채팅<span id="chatTopBadge" class="chat-badge" hidden></span></button>
       <button id="soundBtn" class="top-btn icon-only" type="button" aria-label="효과음 끄기" aria-pressed="true"><span class="ic ic-sound" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></svg></span><span class="ic ic-mute" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/></svg></span></button>
     </div>
@@ -69,7 +70,7 @@
         <p id="focusDesc" class="hint"></p>
         <div id="detail" class="detail" hidden></div>
         <p id="pickHint" class="pick-hint">지구본에서 나라를 눌러 고르거나, 아래 목록에서 골라 보세요.</p>
-        <h3>나라 목록</h3>
+        <h3 id="countryListTitle">나라 목록</h3>
         <ul id="countryList" class="country-list"></ul>
       </section>
 
@@ -128,6 +129,17 @@
       </div>
       <div id="rankTabs" class="ntabs" role="tablist"></div>
       <div id="rankBody" class="nation-body"></div>
+    </div>
+  </div>
+
+  <!-- 공지사항 창 -->
+  <div id="noticeModal" class="modal wide" hidden>
+    <div class="nation-box notice-box" role="dialog" aria-modal="true" aria-labelledby="noticeTitle">
+      <div class="nation-top">
+        <div class="nation-head"><div class="nh-text"><div class="nh-name" id="noticeTitle">공지사항</div><div class="nh-sub">아르덴 온라인의 새 소식과 업데이트 내역</div></div></div>
+        <button id="noticeClose" class="icon-btn" type="button" aria-label="닫기">✕</button>
+      </div>
+      <div id="noticeBody" class="nation-body notice-body"></div>
     </div>
   </div>
 
@@ -208,6 +220,22 @@
       <div class="modal-actions">
         <button id="nameCancel" class="ghost" type="button">취소</button>
         <button id="nameSubmit" class="primary" type="submit">이름 정하기</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- 나라 소개 쓰기 (군주) -->
+  <div id="descModal" class="modal top" hidden>
+    <form id="descForm" class="modal-box" autocomplete="off">
+      <h1 class="small-title">나라 소개 쓰기</h1>
+      <p class="lead" id="descLead">다른 사람들이 지도에서 우리 나라를 누르면 이 소개를 읽어요.</p>
+      <label for="descInput">소개 글</label>
+      <textarea id="descInput" class="text-input desc-input" rows="6" maxlength="600" placeholder="예: 바다를 사랑하는 상인들의 나라예요. 무역 협정은 언제나 환영해요!"></textarea>
+      <div class="desc-meta"><span id="descHint">비워 두고 저장하면 소개가 지워져요.</span><span id="descCount">0 / 300</span></div>
+      <p id="descError" class="error" role="alert"></p>
+      <div class="modal-actions">
+        <button id="descCancel" class="ghost" type="button">취소</button>
+        <button id="descSubmit" class="primary" type="submit">저장하기</button>
       </div>
     </form>
   </div>

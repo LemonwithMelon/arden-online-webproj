@@ -1,9 +1,12 @@
 // 채팅 창: 전체 채팅과 우리 나라 채팅 (같은 나라 군주·주민끼리)
 // 서버(game/chat.js)가 나라 채팅은 그 나라 사람에게만 보내 줘요.
 // 다른 사람이 쓴 글은 항상 글자(textContent)로만 넣어서 안전해요.
+// 관리자 명령: /clear 를 보내면 비밀번호를 물어보고, 맞으면 지금 채팅방(전체 또는 우리 나라)을 청소해요.
+//   (/clear 비밀번호 처럼 한 번에 써도 돼요. 명령과 비밀번호는 채팅으로 보내지 않아요)
 import { $, h, icon } from './ui.js';
 
 const KEEP = 150;
+const CLEAR_RE = /^\/clear(?:\s+(\S+))?$/i;
 
 export function createChatView(G) {
   const dock = $('chatDock'), panel = $('chatPanel'), list = $('chatList');
@@ -40,11 +43,15 @@ export function createChatView(G) {
   topBtn.addEventListener('click', () => setOpen(!open));
   $('chatClose').addEventListener('click', () => setOpen(false));
   input.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { e.stopPropagation(); if (input.value) input.value = ''; else setOpen(false); }
+    if (e.key !== 'Escape') return;
+    e.stopPropagation();
+    if (pwFor) { endPw(); return; }
+    if (input.value) input.value = ''; else setOpen(false);
   });
   for (const b of tabs) b.addEventListener('click', () => setCh(b.dataset.ch));
 
   function setCh(c) {
+    if (pwFor && pwFor !== c) endPw();
     ch = c;
     unread[c] = 0;
     for (const b of tabs) b.setAttribute('aria-selected', String(b.dataset.ch === c));
@@ -60,6 +67,7 @@ export function createChatView(G) {
   const dayText = (at) => { const d = new Date(at); return `${d.getMonth() + 1}월 ${d.getDate()}일`; };
 
   function msgEl(m, fresh) {
+    if (m.sys) return h('div', { class: `cmsg sys${fresh ? ' fresh' : ''}` }, h('span', { class: 'cm-time' }, timeText(m.at)), h('span', { class: 'cm-text' }, m.text));
     const mine = G.S.me && m.pid === G.S.me.pid;
     return h('div', { class: `cmsg${mine ? ' mine' : ''}${fresh ? ' fresh' : ''}` },
       h('span', { class: 'cm-time' }, timeText(m.at)),
@@ -95,6 +103,7 @@ export function createChatView(G) {
   }
 
   function inputState() {
+    if (pwFor) return; // 비밀번호를 입력하는 중
     const me = G.S.me;
     const my = G.myNationPid();
     const n = my && G.nation(my);
@@ -176,12 +185,75 @@ export function createChatView(G) {
     inputState();
   }
 
+  // ---------------- 관리자: 채팅방 청소 (/clear) ----------------
+  // 화면에만 보이는 안내 줄 (서버로 보내지 않아요)
+  function sysLine(c, text) {
+    const m = { sys: true, ch: c, at: G.serverNow(), text };
+    msgs[c].push(m);
+    if (msgs[c].length > KEEP) msgs[c].splice(0, msgs[c].length - KEEP);
+    if (open && ch === c) { list.querySelector('.chat-empty')?.remove(); list.append(msgEl(m, true)); list.scrollTop = list.scrollHeight; }
+  }
+  let pwFor = null; // 비밀번호를 물어보는 중인 채팅방
+  function startPw(c) {
+    pwFor = c;
+    form.classList.add('pw');
+    input.value = '';
+    input.type = 'password';
+    input.autocomplete = 'off';
+    input.placeholder = '관리자 비밀번호 (Esc: 취소)';
+    sysLine(c, `${c === 'world' ? '전체 채팅' : '우리 나라 채팅'}을 청소하려면 관리자 비밀번호를 입력하세요. (Esc를 누르면 취소)`);
+    input.focus();
+  }
+  function endPw() {
+    pwFor = null;
+    form.classList.remove('pw');
+    input.value = '';
+    input.type = 'text';
+    inputState();
+  }
+  function clearRoom(c, password) {
+    sending = true;
+    G.socket.timeout(8000).emit('chat:clear', { ch: c, password }, (err, res) => {
+      sending = false;
+      if (err) { G.play('error'); G.toast('서버가 대답하지 않아요. 잠시 뒤 다시 해 주세요.', 'bad'); return; }
+      if (res && res.error) { G.play('error'); G.toast(res.error, 'bad'); sysLine(c, `청소하지 못했어요: ${res.error}`); return; }
+      G.play('ok');
+      G.toast(`${c === 'world' ? '전체 채팅' : '우리 나라 채팅'}을 청소했어요 (메시지 ${res.removed}개).`, 'good');
+    });
+  }
+  // 누군가(관리자) 채팅방을 청소하면 모두의 화면에서 지워요
+  G.socket.on('chat:cleared', (e) => {
+    const c = e && e.ch;
+    if (c !== 'world' && c !== 'nation') return;
+    if (c === 'nation' && e.nation !== nationPid) return;
+    msgs[c] = [];
+    unread[c] = 0;
+    badgesDraw();
+    sysLine(c, '관리자가 채팅방을 깨끗하게 청소했어요.');
+    render();
+  });
+
   // ---------------- 보내기 ----------------
   let sending = false;
   form.addEventListener('submit', (e) => {
     e.preventDefault();
+    if (sending) return;
+    // 비밀번호 입력을 마쳤어요
+    if (pwFor) {
+      const c = pwFor, pw = input.value;
+      endPw();
+      if (pw) clearRoom(c, pw);
+      return;
+    }
     const text = input.value.trim();
-    if (!text || sending) return;
+    if (!text) return;
+    const cmd = text.match(CLEAR_RE);
+    if (cmd) {
+      input.value = '';
+      if (cmd[1]) clearRoom(ch, cmd[1]);
+      else startPw(ch);
+      return;
+    }
     sending = true;
     G.socket.timeout(8000).emit('chat:send', { ch, text }, (err, res) => {
       sending = false;

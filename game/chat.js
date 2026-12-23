@@ -106,11 +106,20 @@ export function createChat(file, api) {
     };
   }
 
+  // 채팅방 청소 (관리자): 'world' 전체 채팅, 'nation' 그 나라 채팅. 지운 메시지 수를 돌려줘요
+  function clear(ch, nationPid) {
+    let n = 0;
+    if (ch === 'world') { n = world.length; world = []; }
+    else if (ch === 'nation' && nationPid && nations[nationPid]) { n = nations[nationPid].length; delete nations[nationPid]; }
+    writeNow(); // 바로 저장해요
+    return n;
+  }
+
   function nationGone(pid) {
     if (nations[pid]) { delete nations[pid]; save(); }
   }
   function forget(token) { buckets.delete(token); }
 
   load();
-  return { send, history, nationGone, forget, flush: writeNow, count: () => world.length + Object.values(nations).reduce((a, l) => a + l.length, 0) };
+  return { send, history, clear, nationGone, forget, flush: writeNow, count: () => world.length + Object.values(nations).reduce((a, l) => a + l.length, 0) };
 }

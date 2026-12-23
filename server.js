@@ -19,6 +19,8 @@ import { createAchievements } from './game/achievements.js';
 import { createWar } from './game/war.js';
 import { createChat } from './game/chat.js';
 import { createAccounts } from './game/accounts.js';
+import { createAdmin } from './game/admin.js';
+import { createNotices } from './game/notices.js';
 import { WONDER } from './shared/wonders.js';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
@@ -31,10 +33,16 @@ const accounts = createAccounts(join(DATA_DIR, 'accounts.json'), {
   signupPerHour: Number(process.env.SIGNUP_PER_HOUR) || 20, // 한 인터넷 주소에서 1시간에 만들 수 있는 계정 수
 });
 const chronicle = createChronicle(join(DATA_DIR, 'chronicle.json'));
+// 관리자 비밀번호 (채팅 청소 /clear, 공지 쓰기·지우기): 서버를 켤 때 ADMIN_PASSWORD 로 바꿀 수 있어요
+const admin = createAdmin(process.env.ADMIN_PASSWORD || '5959');
+// 공지사항: data/notices.json 에 따로 저장해요 (업데이트 소식은 game/notices.js 의 SEED)
+const notices = createNotices(join(DATA_DIR, 'notices.json'));
 
 const world = JSON.parse(readFileSync(join(ROOT, 'shared', 'world.json'), 'utf8'));
 const COUNTRY_COUNT = world.countries.length;
 const WORLD_KEY = `${world.seed}:${COUNTRY_COUNT}`;
+// 대륙을 뒤에 더한 지도는 예전 지도의 나라를 그대로 가지고 있어서, 예전 기록을 그대로 이어서 불러와요
+const OLD_WORLD_KEYS = new Set(Array.isArray(world.extends) ? world.extends : []);
 
 const TICK_MS = Number(process.env.TICK_MS) || 60_000; // 자원이 쌓이는 주기 (기본 1분, 생산 가속으로 나라마다 짧아져요)
 const WAR_MS = Number(process.env.WAR_MS) || 120_000;  // 전투 턴 (기본 2분): 전투, 사기·보급 회복
@@ -143,6 +151,7 @@ function cleanNation(n, oldRes) {
     if (Number.isInteger(n.workers) && n.workers >= 0) out.workers = Math.min(n.workers, 500);
     out.jobs = R.jobsOf(n);
     R.trimJobs(out);
+    if (typeof n.desc === 'string') { const d = R.cleanDesc(n.desc); if (d.text) out.desc = d.text; } // 나라 소개
   }
   if (oldRes && typeof oldRes === 'object') {
     for (const [k, v] of Object.entries(oldRes)) if (OLD_RES[k] && Number.isFinite(v) && v > 0) out.res[OLD_RES[k]] += Math.floor(v);
@@ -153,12 +162,14 @@ function cleanNation(n, oldRes) {
 function load() {
   if (!existsSync(STATE_FILE)) return;
   const lands = new Map(); // 토큰 -> 저장된 영지 목록 (수도를 모두 정한 뒤에 받아요)
+  let grown = 0;           // 예전 지도의 땅 수 (새 대륙이 생겼을 때만)
   try {
     const saved = JSON.parse(readFileSync(STATE_FILE, 'utf8'));
-    if (saved.worldKey !== WORLD_KEY) {
+    if (saved.worldKey !== WORLD_KEY && !OLD_WORLD_KEYS.has(saved.worldKey)) {
       console.log('지도가 바뀌어서 예전 나라 기록은 불러오지 않습니다.');
       return;
     }
+    if (saved.worldKey !== WORLD_KEY) grown = Number(String(saved.worldKey).split(':')[1]) || 0; // 새 대륙이 생겼어요
     for (const [token, p] of Object.entries(saved.players || {})) {
       if (!TOKEN_RE.test(token)) continue;
       const country = Number.isInteger(p.country) && p.country >= 0 && p.country < COUNTRY_COUNT && !owners.has(p.country) ? p.country : null;
@@ -201,6 +212,17 @@ function load() {
     console.log(`저장된 기록을 불러왔습니다: 나라 ${owners.size}개, 무역로 ${routes.length}개`);
   } catch (e) {
     console.error('state.json 을 읽지 못했습니다. 새로 시작합니다.', e.message);
+    grown = 0;
+  }
+  // 예전 지도에 없던 대륙이 생겼으면 연대기에 남기고, 새 지도 열쇠로 저장해요 (한 번만)
+  if (grown) {
+    const fresh = world.continents.filter((k) => world.countries.some((c) => c.c === k.id && c.id >= grown));
+    for (const k of fresh) {
+      const n = world.countries.filter((c) => c.c === k.id).length;
+      chronicle.add('world', `새 대륙 ${josa(k.name, '이', '가')} 바다 위로 떠올랐어요! ${k.provinces ? `${k.provinces.length}개 지방, ` : ''}${n}개 지역이 주인을 기다려요`, []);
+      console.log(`새 대륙이 생겼어요: ${k.name} (땅 ${n}곳). 예전 나라 기록은 그대로 이어서 불러왔어요.`);
+    }
+    save();
   }
 }
 
@@ -248,6 +270,7 @@ function publicState() {
         citizens: citizensOf(t).map((c) => P(c).pid),
         routes: routesOf(t).map((o) => P(o).pid),
         speed: n.speed || 0, nextAt: n.nextAt, peak: n.peak || 0, workers: n.workers || 0, jobs: R.jobsOf(n),
+        desc: n.desc || '',
       };
     }
   }
@@ -579,7 +602,7 @@ fxSources.push((pid) => wonders.fxFor(pid));
 const achievements = createAchievements({
   nations: () => [...players].filter(([t]) => isRuler(t)).map(([t, p]) => {
     const owned = wonders.ownedBy(p.pid);
-    return { pid: p.pid, name: nationName(t), n: { ...p.nation, routes: routesOf(t), lands: landsOf(t).length, area: L.totalArea(world, landsOf(t)) }, s: statsOf(t), wonders: owned.length, joint: owned.filter((w) => WONDER[w.id].kind === 'joint').length, war: war.statsFor(p.pid) };
+    return { pid: p.pid, name: nationName(t), n: { ...p.nation, routes: routesOf(t), lands: landsOf(t).length, area: L.totalArea(world, landsOf(t)) }, s: statsOf(t), wonders: owned.length, joint: owned.filter((w) => WONDER[w.id].kind === 'joint').length, war: war.statsFor(p.pid), geo: L.geoOf(world, landsOf(t)) };
   }),
   record,
   josa,
@@ -902,6 +925,20 @@ io.on('connection', (socket) => {
       p.countryName = raw;
       record('rename', `${before}의 이름이 '${raw}'${josa(raw, '으로', '로').slice(raw.length)} 바뀌었어요`, [p.pid]);
     }
+    done(ack);
+  });
+
+  // 나라 소개 쓰기 (군주만): { text } - 비우면 소개가 지워져요
+  socket.on('setDesc', (msg, ack) => {
+    if (!allow()) return reply(ack, SLOW);
+    const r = myRule();
+    if (r.error) return reply(ack, r);
+    const res = R.cleanDesc(msg && msg.text);
+    if (res.error) return reply(ack, res);
+    const before = r.n.desc || '';
+    if (res.text === before) return reply(ack, { me: meOf(token) });
+    if (res.text) r.n.desc = res.text; else delete r.n.desc;
+    notifyNation(token, res.text ? `${P(token).nickname}님이 ${nationName(token)}의 소개를 ${before ? '고쳐 썼어요' : '썼어요'}` : `${P(token).nickname}님이 나라 소개를 지웠어요`);
     done(ack);
   });
 
@@ -1270,10 +1307,60 @@ io.on('connection', (socket) => {
     else { const rt = rulerOf(token); if (rt) for (const m of membersOf(rt)) emitTo(m, 'chat:msg', res.msg); }
     reply(ack, { ok: true, id: res.msg.id });
   });
+  // 채팅방 청소 (관리자): { ch: 'world' | 'nation', password }. 채팅창에 /clear 를 입력하면 화면이 비밀번호를 물어봐요
+  socket.on('chat:clear', (msg, ack) => {
+    if (!token) return reply(ack, NEED_NICK);
+    if (!allow()) return reply(ack, SLOW);
+    const ch = msg && msg.ch;
+    if (ch !== 'world' && ch !== 'nation') return reply(ack, { error: '채팅방이 올바르지 않아요.' });
+    const rt = rulerOf(token);
+    if (ch === 'nation' && !rt) return reply(ack, { error: '나라에 속해야 우리 나라 채팅을 청소할 수 있어요.' });
+    const ok = admin.check(msg && msg.password, account || token);
+    if (ok.error) { console.log(`[관리자] ${P(token).nickname}님의 채팅 청소 비밀번호가 틀렸어요`); return reply(ack, ok); }
+    const nationPid = ch === 'nation' ? P(rt).pid : null;
+    const removed = chat.clear(ch, nationPid);
+    const ev = { ch, nation: nationPid, at: Date.now() };
+    if (ch === 'world') io.emit('chat:cleared', ev);
+    else for (const m of membersOf(rt)) emitTo(m, 'chat:cleared', ev);
+    console.log(`[관리자] ${P(token).nickname}님이 ${ch === 'world' ? '전체' : `${nationName(rt)} 나라`} 채팅을 청소했어요 (메시지 ${removed}개)`);
+    reply(ack, { ok: true, removed });
+  });
   // 기록: 전체 채팅 + 내 나라 채팅 (닉네임이 없어도 전체 채팅은 읽을 수 있어요)
   socket.on('chat:history', (_msg, ack) => {
     if (!allow()) return reply(ack, SLOW);
     reply(ack, chat.history(token));
+  });
+
+  // ---------------- 공지사항 ----------------
+  // 보기: 누구나 (로그인하기 전에도)
+  socket.on('notice:list', (_msg, ack) => {
+    if (!allow()) return reply(ack, SLOW);
+    reply(ack, { list: notices.list() });
+  });
+  // 쓰기·지우기: 관리자 비밀번호가 맞아야 해요
+  socket.on('notice:post', (msg, ack) => {
+    if (!token) return reply(ack, NEED_NICK);
+    if (!allow()) return reply(ack, SLOW);
+    const ok = admin.check(msg && msg.password, account || token);
+    if (ok.error) { console.log(`[관리자] ${P(token).nickname}님의 공지 비밀번호가 틀렸어요`); return reply(ack, ok); }
+    const res = notices.add(msg && msg.title, msg && msg.body);
+    if (res.error) return reply(ack, res);
+    io.emit('notice:new', res.notice);
+    console.log(`[관리자] ${P(token).nickname}님이 공지를 올렸어요: ${res.notice.title}`);
+    reply(ack, { ok: true, notice: res.notice });
+  });
+  socket.on('notice:delete', (msg, ack) => {
+    if (!token) return reply(ack, NEED_NICK);
+    if (!allow()) return reply(ack, SLOW);
+    const id = msg && msg.id;
+    if (!Number.isInteger(id)) return reply(ack, { error: '없는 공지예요.' });
+    const ok = admin.check(msg && msg.password, account || token);
+    if (ok.error) return reply(ack, ok);
+    const res = notices.remove(id);
+    if (res.error) return reply(ack, res);
+    io.emit('notice:removed', { id });
+    console.log(`[관리자] ${P(token).nickname}님이 공지를 지웠어요 (번호 ${id})`);
+    reply(ack, { ok: true });
   });
 
   // 세계 연대기 보기: 최신부터 limit 개, before 보다 오래된 것, nation(군주 pid)이 있으면 그 나라 역사만

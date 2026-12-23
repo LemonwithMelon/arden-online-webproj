@@ -21,6 +21,7 @@ export const SPECIALTY = [
   { res: 'ore', amt: 4 },   // 이그니스
   { res: 'gold', amt: 5 },  // 마레아 제도
   { res: 'rp', amt: 3 },    // 루미나
+  { res: 'gold', amt: 3 },  // 아르덴 (지역이 작고 많아서 조금만)
 ];
 const round5 = (x) => Math.max(5, Math.round(x / 5) * 5);
 
@@ -56,6 +57,35 @@ export function fiefTotals(conts) {
 }
 // 영토 넓이 합계 (km²): 수도 + 영지
 export const totalArea = (world, cids) => cids.reduce((a, cid) => a + (world.countries[cid] ? world.countries[cid].area : 0), 0);
+
+// ---------------- 지방 (지역이 잘게 나뉜 대륙, 예: 아르덴) ----------------
+// world.continents[c].provinces = [{ name }], 그 대륙의 땅마다 world.countries[cid].prov = 지방 번호
+export const hasProvinces = (world, cont) => !!(world.continents[cont] && world.continents[cont].provinces);
+export function provinceOf(world, cid) {
+  const c = world.countries[cid];
+  if (!c || !Number.isInteger(c.prov) || !hasProvinces(world, c.c)) return null;
+  return { cont: c.c, prov: c.prov, name: world.continents[c.c].provinces[c.prov].name };
+}
+// 한 지방에 속한 땅 번호들
+export const provinceLands = (world, cont, prov) => world.countries.filter((c) => c.c === cont && c.prov === prov).map((c) => c.id);
+// 업적에 쓰는 땅 정보: conts 땅이 있는 대륙 수, prov 모두 차지한 지방 수, subdiv 지방이 있는 대륙에 가진 땅 수,
+// best [차지한 지역 수, 그 지방의 지역 수] (통일에 가장 가까운 지방)
+export function geoOf(world, lands) {
+  const mine = new Set(lands);
+  const conts = new Set(lands.filter((cid) => world.countries[cid]).map((cid) => world.countries[cid].c));
+  let prov = 0, subdiv = 0, best = null;
+  for (const cid of mine) if (provinceOf(world, cid)) subdiv++;
+  world.continents.forEach((k, ci) => {
+    if (!k.provinces) return;
+    k.provinces.forEach((_, pi) => {
+      const ids = provinceLands(world, ci, pi);
+      const have = ids.filter((x) => mine.has(x)).length;
+      if (ids.length && have === ids.length) prov++;
+      if (!best || have / ids.length > best[0] / best[1] || (have / ids.length === best[0] / best[1] && ids.length < best[1])) best = [have, ids.length];
+    });
+  });
+  return { conts: conts.size, prov, subdiv, best: best || [0, 0] };
+}
 
 /**
  * 어느 빈 땅으로 넓힐 수 있는지

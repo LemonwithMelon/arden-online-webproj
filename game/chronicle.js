@@ -34,6 +34,7 @@ export const EVENT_TYPES = [
   'ceasefire',  // 휴전
   'war_end',    // 전쟁 종료 (평화 협정)
   'land_change', // 영토 주인 변경 (협정으로 최종 점령)
+  'world',      // 세계의 큰 변화 (새 대륙 등)
 ];
 
 export function createChronicle(file, { max = 5000 } = {}) {

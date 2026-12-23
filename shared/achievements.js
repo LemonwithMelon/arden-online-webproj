@@ -4,6 +4,11 @@
 // holder : 지금 1위인 나라가 들고 있는 칭호 (1위가 바뀌면 옮겨 가요)
 // 그 밖  : 조건을 채운 나라는 누구나 받는 업적
 // x.war: { allies, merit, wins, losses, defended, lands, atWar, peaceSince } (game/war.js 의 statsFor)
+// x.geo: { conts, prov, subdiv, best } (shared/lands.js 의 geoOf), x.now: 지금 시각 (없으면 Date.now())
+import { SPEED, TECHS } from './rules.js';
+const DAY = 86_400_000;
+const nowOf = (x) => x.now || Date.now();
+const fewest = (x) => Math.min(x.n.res.food || 0, x.n.res.wood || 0, x.n.res.ore || 0);
 
 // 국기 장식 (픽셀 그림은 public/flagdeco.js)
 export const DECOS = {
@@ -13,6 +18,9 @@ export const DECOS = {
   crown: { name: '왕관', desc: '국기 위에 금 왕관' },
   laurel: { name: '월계관', desc: '국기 아래에 푸른 월계관' },
   swords: { name: '교차한 검', desc: '국기 오른쪽 위에 교차한 두 자루 검' },
+  sun: { name: '아르덴의 해', desc: '국기 왼쪽 아래에 떠오르는 해' },
+  shield: { name: '방패', desc: '국기 오른쪽 아래에 은빛 방패' },
+  gem: { name: '지혜의 보석', desc: '국기 위 가운데에 푸른 보석' },
 };
 
 // x: { n: 나라 (n.lands: 가진 땅 수, n.area: 영토 넓이 비율 합), s: nationStats 결과, wonders: 보유 불가사의 수, joint: 혜택 받는 공동 프로젝트 수 }
@@ -29,6 +37,8 @@ export const ACHIEVEMENTS = [
     test: (x) => (x.war?.allies || 0) > 0 },
   { id: 'first_victory', first: true, name: '최초의 승전', desc: '세계 최초로 전쟁에서 이겼어요 (평화 협정으로 이긴 쪽).', title: '승리의 군주', deco: 'swords',
     test: (x) => (x.war?.wins || 0) > 0 },
+  { id: 'first_arden', first: true, name: '아르덴의 첫 깃발', desc: '세계 최초로 새 대륙 아르덴에 땅을 가졌어요 (나라를 세우거나 영토를 넓혀서).', title: '아르덴의 개척자', deco: 'sun',
+    test: (x) => (x.geo?.subdiv || 0) > 0 },
 
   { id: 'city', name: '대도시의 꿈', desc: '도시를 대도시로 발전시켰어요.', title: '도시 설계자',
     test: (x) => x.n.stage >= 2, progress: (x) => [x.n.stage, 2, '도시 단계'] },
@@ -58,6 +68,24 @@ export const ACHIEVEMENTS = [
     test: (x) => (x.war?.defended || 0) >= 10, progress: (x) => [x.war?.defended || 0, 10, '방어 성공'] },
   { id: 'allies3', name: '굳건한 동맹', desc: '동맹국 3개 나라와 함께하고 있어요.', title: '동맹의 중심',
     test: (x) => (x.war?.allies || 0) >= 3, progress: (x) => [x.war?.allies || 0, 3, '동맹국'] },
+  { id: 'storyteller', name: '우리 나라 이야기', desc: '나라 소개를 썼어요 (국가 정보 탭).', title: '이야기꾼',
+    test: (x) => !!(x.n.desc && x.n.desc.trim()) },
+  { id: 'stockpile', name: '든든한 곳간', desc: '식량·목재·광물을 각각 1,500개 넘게 모았어요.', title: '살림꾼',
+    test: (x) => fewest(x) >= 1500, progress: (x) => [fewest(x), 1500, '가장 적은 자원'] },
+  { id: 'workforce', name: '일꾼의 나라', desc: '일꾼 20명이 함께 일하고 있어요.', title: '일꾼들의 벗',
+    test: (x) => (x.n.workers || 0) >= 20, progress: (x) => [x.n.workers || 0, 20, '일꾼'] },
+  { id: 'full_speed', name: '쉬지 않는 공방', desc: '생산 가속을 최고 레벨까지 올렸어요.', title: '시간의 지배자',
+    test: (x) => (x.n.speed || 0) >= SPEED.length - 1, progress: (x) => [x.n.speed || 0, SPEED.length - 1, '생산 가속 레벨'] },
+  { id: 'empire', name: '제국의 꿈', desc: '도시를 제국의 수도로 발전시켰어요.', title: '대제',
+    test: (x) => x.n.stage >= 4, progress: (x) => [x.n.stage, 4, '도시 단계'] },
+  { id: 'sage', name: '모든 지식', desc: `기술 ${TECHS.length}개를 모두 연구했어요.`, title: '박학다식', deco: 'gem',
+    test: (x) => x.s.techCount >= TECHS.length, progress: (x) => [x.s.techCount, TECHS.length, '기술'] },
+  { id: 'explorer', name: '두 대륙의 영주', desc: '서로 다른 두 대륙에 땅을 가졌어요 (바다 건너 영토 확장).', title: '탐험가',
+    test: (x) => (x.geo?.conts || 0) >= 2, progress: (x) => [x.geo?.conts || 1, 2, '대륙'] },
+  { id: 'province', name: '지방 통일', desc: '아르덴 대륙에서 한 지방의 지역을 모두 차지했어요.', title: '지방의 주인', deco: 'shield',
+    test: (x) => (x.geo?.prov || 0) >= 1, progress: (x) => [x.geo?.best?.[0] || 0, x.geo?.best?.[1] || 4, '한 지방의 지역'] },
+  { id: 'week_kingdom', name: '일주일 왕국', desc: '나라를 세운 지 7일이 지났어요.', title: '오랜 왕실',
+    test: (x) => nowOf(x) - (x.n.founded || nowOf(x)) >= 7 * DAY, progress: (x) => [Math.max(0, Math.floor((nowOf(x) - (x.n.founded || nowOf(x))) / DAY)), 7, '일'] },
 
   { id: 'trade_king', holder: true, name: '최대 무역 실적', desc: '세계에서 무역으로 가장 많은 금화를 번 나라가 갖는 칭호예요. 1위가 바뀌면 옮겨 가요.', title: '무역왕', deco: 'frame-gold',
     score: (x) => x.n.totals?.trade || 0 },
@@ -67,6 +95,8 @@ export const ACHIEVEMENTS = [
     score: (x) => (x.war && !x.war.atWar && x.war.peaceSince ? Date.now() - x.war.peaceSince : 0) },
   { id: 'eldest', holder: true, name: '가장 오래된 나라', desc: '지금 남아 있는 나라 가운데 가장 먼저 세워진 나라가 갖는 칭호예요.', title: '유서 깊은 왕국',
     score: (x) => -(x.n.founded || 0), min: -Infinity },
+  { id: 'realm_king', holder: true, name: '가장 많은 땅', desc: '땅을 3개 이상 가진 나라 가운데 땅(수도와 영지) 수가 가장 많은 나라가 갖는 칭호예요. 같으면 먼저 세운 나라가 가져요.', title: '만방의 군주', deco: 'frame-silver',
+    score: (x) => ((x.n.lands || 1) >= 3 ? x.n.lands : 0) },
 ];
 export const ACH = Object.fromEntries(ACHIEVEMENTS.map((a) => [a.id, a]));
 

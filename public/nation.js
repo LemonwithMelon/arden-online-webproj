@@ -162,13 +162,17 @@ export function createNationWindow(G) {
     const ruler = G.player(pid);
     const out = [];
     const row = (label, value) => h('div', { class: 'kv' }, h('span', null, label), h('b', null, value));
+    const descBox = n.desc ? h('div', { class: 'nation-desc big' }, h('p', null, n.desc))
+      : h('p', { class: 'muted small desc-empty' }, ruling ? '아직 나라 소개가 없어요. 우리 나라가 어떤 나라인지 소개 글을 써 보세요! 지도에서 우리 나라를 누르면 누구나 읽을 수 있어요.' : '아직 나라 소개가 없어요. 군주가 쓸 수 있어요.');
     out.push(h('section', { class: 'card' }, h('h4', null, icon('flag'), '나라 소개'),
+      descBox,
+      ruling ? h('div', { class: 'btn-row' }, h('button', { class: n.desc ? 'ghost small' : 'primary small', type: 'button', onclick: () => G.openDesc() }, icon('scroll'), n.desc ? '소개 고치기' : '소개 쓰기')) : null,
       h('div', { class: 'info-grid' },
         row('나라 이름', n.name),
         row('군주', ruler ? ruler.nickname : '?'),
         row('세운 날', dateText(n.founded)),
         row('도시 단계', R.STAGES[n.stage].name),
-        row('수도가 있는 땅', `${cont.name}의 ${c.name}`),
+        row('수도가 있는 땅', `${placeText(n.country)}의 ${c.name}`),
         row('영토 넓이', `${fmt(G.rankX(pid).land)} km² (땅 ${G.landsOf(pid).length}개)`),
         row('땅 모양', c.coastal ? '바닷가 (항구 가능)' : '내륙 (항구 불가)'),
         row('대륙 보너스', cont.bonusText),
@@ -202,6 +206,8 @@ export function createNationWindow(G) {
   }
 
   // ---- 영토: 가진 땅과 넓힐 수 있는 땅 ----
+  // 땅이 있는 곳: '테라노바' 또는 '아르덴 왕관 고원' (지방이 있는 대륙)
+  const placeText = (cid) => { const pv = LD.provinceOf(G.world, cid); return pv ? `${G.K[pv.cont].name} ${pv.name}` : G.K[G.C[cid].c].name; };
   function landCard(pid, n, s, ruling) {
     const lands = G.landsOf(pid);
     const cap = LD.landCap(n);
@@ -225,7 +231,7 @@ export function createNationWindow(G) {
       const c = G.C[cid], capital = cid === n.country;
       list.append(h('div', { class: 'tr-row' },
         h('span', { class: `land-tag${capital ? ' cap' : ''}` }, capital ? '수도' : '영지'),
-        h('div', { class: 'tr-text' }, h('b', null, c.name), h('small', null, `${G.K[c.c].name} · ${fmt(R.landArea(c.area))} km²${capital ? '' : ` · ${yText(c.c)}`}`)),
+        h('div', { class: 'tr-text' }, h('b', null, c.name), h('small', null, `${placeText(cid)} · ${fmt(R.landArea(c.area))} km²${capital ? '' : ` · ${yText(c.c)}`}`)),
         h('button', { class: 'ghost small', type: 'button', onclick: () => { close(); G.focusCountry(cid); } }, '지도')));
     }
     card.append(list);
@@ -243,7 +249,7 @@ export function createNationWindow(G) {
       else action = h('small', { class: 'reason' }, o.check.locked ? '아직 넓힐 수 없어요' : o.check.reason);
       card.append(h('div', { class: 'tr-row' },
         h('span', { class: 'land-tag free' }, o.via === 'land' ? '이웃' : '바다'),
-        h('div', { class: 'tr-text' }, h('b', null, c.name), h('small', null, `${G.K[c.c].name} · ${LD.VIA_TEXT[o.via]} · 특산물 ${LD.specialtyText(c.c)}`)),
+        h('div', { class: 'tr-text' }, h('b', null, c.name), h('small', null, `${placeText(o.cid)} · ${LD.VIA_TEXT[o.via]} · 특산물 ${LD.specialtyText(c.c)}`)),
         action));
     }
     if (opts.length > 8) card.append(h('p', { class: 'small muted' }, `그 밖에 ${opts.length - 8}곳 더 있어요. 지도에서 빈 땅을 눌러도 넓힐 수 있어요.`));

@@ -61,6 +61,16 @@ float vnoise(vec3 x) {
   float x1 = mix(a, b, u.x), x2 = mix(c, d, u.x), x3 = mix(e, g, u.x), x4 = mix(h, k, u.x);
   return mix(mix(x1, x2, u.y), mix(x3, x4, u.y), u.z);
 }
+// 지방: 나라 씨앗 w 의 소수 부분에 지방 번호(1부터)를 0.08 간격으로 넣었어요 (0 = 지방 없는 대륙)
+int provOf(float w) { return int(floor((w - floor(w + 0.5)) / 0.08 + 0.5)); }
+// 지방마다 땅 색을 살짝 다르게 (고원은 밝게, 평원은 금빛, 구릉은 짙게, 해안은 은빛)
+vec3 provTint(int pv) {
+  if (pv == 1) return vec3(1.06, 1.04, 1.08);
+  if (pv == 2) return vec3(1.1, 1.04, 0.78);
+  if (pv == 3) return vec3(0.86, 0.95, 0.92);
+  if (pv == 4) return vec3(0.94, 1.0, 1.1);
+  return vec3(1.0);
+}
 float fbm(vec3 p, int oct) {
   float s = 0.0, a = 0.5, fq = 1.0, n = 0.0;
   for (int i = 0; i < 4; i++) {
@@ -128,7 +138,10 @@ void main() {
     float edgePx = d2 < -1.0 ? 1e4 : ((d1 - d2) / max(sep, 1e-3)) / pix;
     float inner = min(edgePx, landPx);
 
+    int pv1 = provOf(uSeeds[id].w), pv2 = provOf(uSeeds[id2].w);
+    bool provEdge = pv1 > 0 && pv2 > 0 && pv1 != pv2 && d2 > -1.0; // 지방과 지방 사이 경계
     vec3 base = uBiome[cont] * (0.86 + 0.22 * hash3(vec3(float(id) * 7.1, 1.3, 2.7)));
+    if (pv1 > 0) base *= provTint(pv1);
     float relief = vnoise(p * 24.0) * 0.6 + vnoise(p * 61.0) * 0.4;
     base *= 0.84 + 0.26 * relief;
 
@@ -162,9 +175,9 @@ void main() {
       base = mix(base, mine ? min(own.rgb * 1.2 + 0.12, vec3(1.0)) : own.rgb, band * 0.9);
     }
     bool strong = cont == uFocus;
-    float bw = strong ? 1.5 : 0.9;
+    float bw = strong ? (provEdge ? 2.8 : 1.5) : (provEdge ? 1.5 : 0.9); // 지방 경계는 더 굵게
     float bl = 1.0 - smoothstep(bw - 0.6, bw + 0.6, edgePx);
-    base = mix(base, vec3(0.08, 0.07, 0.06), bl * (strong ? 0.85 : (uFocus < 0 ? 0.45 : 0.25)));
+    base = mix(base, vec3(0.08, 0.07, 0.06), bl * (strong ? (provEdge ? 0.95 : 0.85) : (uFocus < 0 ? (provEdge ? 0.6 : 0.45) : 0.25)));
 
     // 전쟁 중인 나라: 가장자리가 붉게 깜빡여요
     if (wfx.r > 0.5) {
@@ -289,7 +302,8 @@ export class Globe {
     const blobC = new Array(MAX_BLOBS).fill(0);
     W.blobs.forEach((b, i) => { blobs[i].set(b.x, b.y, b.z, b.r); blobC[i] = b.c; });
     const seeds = Array.from({ length: MAX_SEEDS }, () => new THREE.Vector4());
-    W.countries.forEach((c, i) => seeds[i].set(c.seed[0], c.seed[1], c.seed[2], c.c));
+    // w = 대륙 번호 (+ 지방이 있으면 0.08 × 지방 번호)
+    W.countries.forEach((c, i) => seeds[i].set(c.seed[0], c.seed[1], c.seed[2], c.c + (Number.isInteger(c.prov) ? 0.08 * (c.prov + 1) : 0)));
     const biome = Array.from({ length: MAX_CONT }, () => new THREE.Vector3());
     W.continents.forEach((c, i) => biome[i].set(...c.biome));
     this.own = Array.from({ length: MAX_SEEDS }, () => new THREE.Vector4());
@@ -376,9 +390,10 @@ export class Globe {
       layer.appendChild(el);
       return el;
     });
-    this.countryEls = this.world.countries.map(() => {
+    this.countryEls = this.world.countries.map((c) => {
       const el = document.createElement('div');
-      el.className = 'lbl country';
+      // 지역이 잘게 나뉜 대륙(지방이 있는 대륙)은 이름표를 조금 작게 (style.css 의 .dense)
+      el.className = this.world.continents[c.c] && this.world.continents[c.c].provinces ? 'lbl country dense' : 'lbl country';
       const own = document.createElement('span');
       own.className = 'own';
       own.append(document.createElement('i'), document.createElement('em'));

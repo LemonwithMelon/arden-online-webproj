@@ -61,7 +61,7 @@ export function createAchView(G) {
     };
     const total = A.ACHIEVEMENTS.filter((a) => !a.holder).length;
     out.push(h('section', { class: 'card' }, h('h4', null, icon('trophy'), `세계 최초 업적`),
-      h('p', { class: 'muted small' }, '세계에서 단 한 나라만 받을 수 있어요. 동맹·전쟁 기능이 생기면 최초 동맹, 가장 오래 평화를 지킨 나라 업적도 더해져요.'),
+      h('p', { class: 'muted small' }, '세계에서 단 한 나라만 받을 수 있어요. 조건을 가장 먼저 채운 나라가 가져가요.'),
       h('div', { class: 'ach-grid' }, A.ACHIEVEMENTS.filter((a) => a.first).map(item))));
     out.push(h('section', { class: 'card' }, h('h4', null, icon('trophy'), `나라 업적 ${mine.list.length} / ${total}`),
       h('div', { class: 'ach-grid' }, A.ACHIEVEMENTS.filter((a) => !a.first && !a.holder).map(item))));

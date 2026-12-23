@@ -118,6 +118,21 @@ export const TAX_PER_POP = 0.3;
 export const FOOD_PER_POP = 0.5;
 export const BASE = { gold: 6, food: 6, wood: 6, ore: 2, rp: 1 };
 
+// ---------------- 나라 소개 ----------------
+// 군주가 쓰는 우리 나라 소개 글 (지도에서 나라를 누르면 누구나 볼 수 있어요)
+export const DESC = { max: 300, lines: 8 };
+// 보이지 않는 글자를 지우고 줄바꿈은 남겨요. { text } 또는 { error }
+export function cleanDesc(raw) {
+  if (typeof raw !== 'string') return { error: '나라 소개가 올바르지 않아요.' };
+  const text = raw.normalize('NFC').replace(/\r\n?/g, '\n')
+    .replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, ' ')
+    .split('\n').map((line) => line.replace(/ {2,}/g, ' ').trim()).join('\n')
+    .replace(/\n{3,}/g, '\n\n').trim();
+  if ([...text].length > DESC.max) return { error: `나라 소개는 ${DESC.max}글자까지 쓸 수 있어요.` };
+  if (text.split('\n').length > DESC.lines) return { error: `나라 소개는 ${DESC.lines}줄까지 쓸 수 있어요.` };
+  return { text };
+}
+
 // ---------------- 국가 능력: 생산 가속 ----------------
 // 레벨을 올릴수록 자원이 들어오는 주기가 짧아져요 (기본 60초 -> 최대 45초).
 // 한 번에 들어오는 양은 같고, 더 자주 들어와요.

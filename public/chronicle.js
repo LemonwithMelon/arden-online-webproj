@@ -12,6 +12,7 @@ const TYPE = {
   war_declare: ['war', '전쟁 선포'], war_join: ['ally', '동맹국 참전'], battle: ['sword', '전투'], occupy: ['target', '영토 점령'],
   liberate: ['shield', '영토 탈환'], peace_offer: ['peace', '평화 제안'], ceasefire: ['peace', '휴전'], war_end: ['peace', '전쟁 종료'],
   land_change: ['land', '영토 주인 변경'],
+  world: ['land', '새 대륙'],
 };
 const typeOf = (t) => TYPE[t] || ['chart', '사건'];
 

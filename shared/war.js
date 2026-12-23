@@ -77,6 +77,7 @@ export const TERRAIN = [
   { name: '화산 지대', def: 1.1, drain: 1, desc: '방어 +10%, 공격하는 쪽 보급 소모 +1' },
   { name: '섬', def: 1.25, drain: 1, desc: '바다를 건너야 해서 방어 +25%' },
   { name: '수정 고원', def: 1.1, drain: 0, desc: '방어 +10%' },
+  { name: '성채 언덕', def: 1.1, drain: 1, desc: '작은 성이 많아서 방어 +10%, 공격하는 쪽 보급 소모 +1' },
 ];
 export const terrainOf = (cont) => TERRAIN[cont] || TERRAIN[0];
 export const OVERSEAS = 0.85, OVERSEAS_PORT = 0.95; // 다른 대륙의 땅을 공격하면 약해져요 (항구가 있으면 덜)

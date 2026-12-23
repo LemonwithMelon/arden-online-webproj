@@ -4,3 +4,4 @@ data/*.tmp
 data/chronicle.json
 data/chat.json
 data/accounts.json
+data/notices.json
